@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>우리 동네 아파트 실거래가 대시보드</title>
+    <!-- Tailwind CSS for Layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PapaParse for CSV Parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700&display=swap');
+        
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+        }
+
+        .bento-card {
+            background: #ffffff;
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            transition: transform 0.2s ease-in-out;
+        }
+
+        .bento-card:hover {
+            transform: translateY(-2px);
+        }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            max-height: 500px;
+            border-radius: 12px;
+            border: 1px solid #f3f4f6;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+
+        th {
+            position: sticky;
+            top: 0;
+            background: #f9fafb;
+            z-index: 10;
+            padding: 14px 12px;
+            font-weight: 700;
+            text-align: left;
+            border-bottom: 2px solid #e5e7eb;
+            font-size: 0.85rem;
+            color: #4b5563;
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #f3f4f6;
+            font-size: 0.9rem;
+        }
+
+        select {
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236b7280'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.5rem center;
+            background-size: 1.2em 1.2em;
+            padding-right: 2rem;
+        }
+
+        .sort-btn-group {
+            display: inline-flex;
+            flex-direction: column;
+            line-height: 1;
+            margin-left: 4px;
+            vertical-align: middle;
+            font-size: 8px;
+            cursor: pointer;
+        }
+        .sort-icon { color: #d1d5db; }
+        .sort-icon.active-asc { color: #ef4444; }
+        .sort-icon.active-desc { color: #3b82f6; }
+        .sort-icon.inactive { color: #e5e7eb; }
+
+        .footer {
+            color: #86868b;
+            font-size: 0.8rem;
+            text-align: center;
+            margin-top: 40px;
+            padding-bottom: 20px;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="loading" class="loading-overlay">
+        <div class="text-center">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mb-2"></div>
+            <p class="text-sm font-semibold">주간 트렌드 분석 모드 가동 중...</p>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold tracking-tight mb-2 text-slate-800 text-center md:text-left">우리 동네 아파트 전월세 실거래가 대시보드</h1>
+                <p class="text-gray-500 text-sm text-center md:text-left">최근 3개월간의 성동구 아파트 실거래 데이터를 주간(1WEEK) 단위로 정밀 분석합니다.</p>
+            </div>
+            <div class="w-full md:w-64">
+                <label for="district-filter" class="block text-[10px] font-bold text-gray-400 uppercase mb-1 ml-1">지역(법정동) 선택</label>
+                <select id="district-filter" class="w-full bg-white border border-gray-200 text-gray-700 py-2.5 px-4 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer shadow-sm font-semibold text-sm">
+                    <option value="전체">전체 지역 보기</option>
+                </select>
+            </div>
+        </header>
+
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+            <div class="bento-card flex flex-col justify-between border border-transparent hover:border-blue-100 transition-all">
+                <div>
+                    <div class="flex items-center justify-between mb-4 text-blue-500">
+                        <i data-lucide="clipboard-list"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider">Total</span>
+                    </div>
+                    <h3 class="text-gray-500 text-xs font-medium">거래 건수</h3>
+                </div>
+                <div class="mt-2"><span id="total-count" class="text-3xl font-bold">0</span> <span class="text-gray-400 text-sm ml-1">건</span></div>
+            </div>
+
+            <div class="bento-card flex flex-col justify-between border border-transparent hover:border-emerald-100 transition-all">
+                <div>
+                    <div class="flex items-center justify-between mb-4 text-emerald-500">
+                        <i data-lucide="calculator"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider">Avg Deposit</span>
+                    </div>
+                    <h3 class="text-gray-500 text-xs font-medium">평균 보증금</h3>
+                </div>
+                <div class="mt-2"><span id="avg-deposit" class="text-2xl font-bold text-emerald-600">0</span> <span class="text-gray-400 text-sm ml-1">천 원</span></div>
+            </div>
+
+            <div class="bento-card flex flex-col justify-between border border-transparent hover:border-orange-100 transition-all">
+                <div>
+                    <div class="flex items-center justify-between mb-4 text-orange-500">
+                        <i data-lucide="trending-up"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider">Avg Rent</span>
+                    </div>
+                    <h3 class="text-gray-500 text-xs font-medium">평균 월세</h3>
+                </div>
+                <div class="mt-2"><span id="avg-rent" class="text-2xl font-bold text-orange-600">0</span> <span class="text-gray-400 text-sm ml-1">천 원</span></div>
+            </div>
+
+            <div class="bento-card flex flex-col justify-between border border-transparent hover:border-purple-100 transition-all">
+                <div>
+                    <div class="flex items-center justify-between mb-4 text-purple-500">
+                        <i data-lucide="arrow-up-down"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-wider">Range (천원)</span>
+                    </div>
+                    <h3 class="text-gray-500 text-xs font-medium">최고/최저 범위</h3>
+                </div>
+                <div class="mt-2 space-y-1">
+                    <p class="text-xs font-semibold text-slate-700">보증금: <span id="max-deposit" class="text-red-500">0</span> / <span id="min-deposit" class="text-blue-500">0</span></p>
+                    <p class="text-xs font-semibold text-slate-700">월세: <span id="max-rent" class="text-red-500">0</span> / <span id="min-rent" class="text-blue-500">0</span></p>
+                </div>
+            </div>
+
+            <!-- Integrated Combined Chart -->
+            <div class="bento-card md:col-span-2 lg:col-span-4">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-sm font-bold flex items-center text-slate-700">
+                        <i data-lucide="line-chart" class="mr-2 w-4 h-4 text-indigo-500"></i> 주간 통합 거래 트렌드 분석 (보증금 & 월세 추세)
+                    </h3>
+                    <div class="flex items-center gap-4 text-[10px] font-bold uppercase">
+                        <div class="flex items-center gap-1"><span class="w-2 h-2 bg-blue-500 rounded-full"></span> 보증금(천)</div>
+                        <div class="flex items-center gap-1"><span class="w-2 h-2 bg-orange-500 rounded-full"></span> 월세(천)</div>
+                    </div>
+                </div>
+                <div class="h-80"><canvas id="combinedChart"></canvas></div>
+            </div>
+
+            <!-- Detailed Table -->
+            <div class="bento-card md:col-span-2 lg:col-span-4 shadow-lg">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                    <div class="flex items-center gap-3">
+                        <h3 class="text-lg font-bold flex items-center text-slate-800">
+                            <i data-lucide="layout-list" class="mr-2 w-5 h-5 text-gray-500"></i> 상세 실거래 목록
+                        </h3>
+                        <div id="table-count-label" class="hidden md:block text-[10px] px-2 py-0.5 bg-blue-50 text-blue-600 rounded-full font-bold border border-blue-100">0건</div>
+                    </div>
+                    
+                    <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                        <select id="apt-filter" class="flex-1 md:w-48 bg-gray-50 border border-gray-200 text-gray-600 py-1.5 px-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition-all cursor-pointer text-xs font-semibold">
+                            <option value="전체">아파트명 (전체)</option>
+                        </select>
+                        <select id="area-filter" class="flex-1 md:w-32 bg-gray-50 border border-gray-200 text-gray-600 py-1.5 px-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 transition-all cursor-pointer text-xs font-semibold">
+                            <option value="전체">면적 (전체)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="table-container">
+                    <table id="data-table">
+                        <thead>
+                            <tr>
+                                <th>아파트명</th>
+                                <th>법정동</th>
+                                <th>면적(㎡)</th>
+                                <th>계약일</th>
+                                <th class="cursor-pointer select-none hover:text-blue-600 transition-colors" onclick="toggleSort('deposit')">
+                                    보증금(천)
+                                    <span class="sort-btn-group">
+                                        <span id="sort-deposit-asc" class="sort-icon">▲</span>
+                                        <span id="sort-deposit-desc" class="sort-icon">▼</span>
+                                    </span>
+                                </th>
+                                <th class="cursor-pointer select-none hover:text-blue-600 transition-colors" onclick="toggleSort('rent')">
+                                    월세(천)
+                                    <span class="sort-btn-group">
+                                        <span id="sort-rent-asc" class="sort-icon">▲</span>
+                                        <span id="sort-rent-desc" class="sort-icon">▼</span>
+                                    </span>
+                                </th>
+                                <th>층</th>
+                                <th>건축년도</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body">
+                            <!-- JS Injection -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+        <footer class="footer">
+            <p>© 2026 LEARNTOPIA. All Rights Rights Reserved.</p>
+        </footer>
+    </div>
+
+    <script>
+        const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_HPwFlMFQyUuRx4MwrxkrQowvm-UX-5RAs8G-4U_EMLBgMFf74MK0k1lB5MTEe2a-jLSp8BowFeqZ/pub?gid=688798016&single=true&output=csv";
+        
+        let rawData = [];
+        let combinedChartInstance = null;
+        let currentSort = { field: null, direction: null };
+
+        lucide.createIcons();
+
+        async function initDashboard() {
+            try {
+                const response = await fetch(CSV_URL);
+                const csvData = await response.text();
+                
+                Papa.parse(csvData, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        rawData = cleanData(results.data);
+                        setupGlobalFilters(rawData);
+                        updateDashboard();
+                        document.getElementById('loading').style.display = 'none';
+                    }
+                });
+            } catch (error) {
+                console.error("Data load error:", error);
+                document.getElementById('loading').innerHTML = `<p class='text-red-500 p-4'>데이터를 불러오는 중 오류가 발생했습니다.</p>`;
+            }
+        }
+
+        function cleanData(data) {
+            return data.map(item => {
+                const dep = parseInt(item["보증금액"]?.replace(/,/g, '') || 0) * 10;
+                const rent = parseInt(item["월세금액"]?.replace(/,/g, '') || 0) * 10;
+                const area = parseFloat(item["전용면적"] || 0);
+                const areaInt = Math.floor(area);
+                const contractDate = new Date(item["계약년도"], parseInt(item["계약월"]) - 1, parseInt(item["계약일"]));
+                const weekLabel = getWeekLabel(contractDate);
+                
+                return {
+                    ...item,
+                    deposit: dep,
+                    rent: rent,
+                    area: area,
+                    areaInt: areaInt,
+                    dateObj: contractDate,
+                    weekLabel: weekLabel,
+                    fullDateStr: `${item["계약년도"]}.${item["계약월"]}.${item["계약일"]}`
+                };
+            });
+        }
+
+        function getWeekLabel(date) {
+            const d = new Date(date);
+            const day = d.getDay();
+            const diff = d.getDate() - day;
+            const sunday = new Date(d.setDate(diff));
+            return `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, '0')}-${String(sunday.getDate()).padStart(2, '0')}`;
+        }
+
+        function setupGlobalFilters(data) {
+            const districtFilter = document.getElementById('district-filter');
+            const aptFilter = document.getElementById('apt-filter');
+            const areaFilter = document.getElementById('area-filter');
+
+            const districts = [...new Set(data.map(item => item["법정동"]))].sort();
+            districts.forEach(d => districtFilter.add(new Option(d, d)));
+
+            const apts = [...new Set(data.map(item => item["아파트명"]))].sort();
+            apts.forEach(a => aptFilter.add(new Option(a, a)));
+
+            const areas = [...new Set(data.map(item => item.areaInt))].sort((a, b) => a - b);
+            areas.forEach(ar => areaFilter.add(new Option(`${ar} TYPE`, ar)));
+
+            [districtFilter, aptFilter, areaFilter].forEach(el => {
+                el.addEventListener('change', () => updateDashboard());
+            });
+        }
+
+        function toggleSort(field) {
+            if (currentSort.field === field) {
+                if (currentSort.direction === 'asc') currentSort.direction = 'desc';
+                else if (currentSort.direction === 'desc') {
+                    currentSort.field = null;
+                    currentSort.direction = null;
+                }
+            } else {
+                currentSort.field = field;
+                currentSort.direction = 'asc';
+            }
+            updateSortUI();
+            updateDashboard();
+        }
+
+        function updateSortUI() {
+            const icons = ['deposit-asc', 'deposit-desc', 'rent-asc', 'rent-desc'];
+            icons.forEach(id => document.getElementById(`sort-${id}`).className = 'sort-icon');
+            if (!currentSort.field) return;
+            const field = currentSort.field;
+            const dir = currentSort.direction;
+            const opposite = dir === 'asc' ? 'desc' : 'asc';
+            document.getElementById(`sort-${field}-${dir}`).classList.add(dir === 'asc' ? 'active-asc' : 'active-desc');
+            document.getElementById(`sort-${field}-${opposite}`).classList.add('inactive');
+        }
+
+        function updateDashboard() {
+            const selectedDist = document.getElementById('district-filter').value;
+            const selectedApt = document.getElementById('apt-filter').value;
+            const selectedArea = document.getElementById('area-filter').value;
+
+            let filtered = rawData;
+            if (selectedDist !== "전체") filtered = filtered.filter(d => d["법정동"] === selectedDist);
+            if (selectedApt !== "전체") filtered = filtered.filter(d => d["아파트명"] === selectedApt);
+            if (selectedArea !== "전체") filtered = filtered.filter(d => d.areaInt === parseInt(selectedArea));
+
+            filtered.sort((a, b) => {
+                if (currentSort.field === 'deposit') {
+                    const res = currentSort.direction === 'asc' ? a.deposit - b.deposit : b.deposit - a.deposit;
+                    if (res !== 0) return res;
+                    return currentSort.direction === 'asc' ? a.rent - b.rent : b.rent - a.rent;
+                } else if (currentSort.field === 'rent') {
+                    const res = currentSort.direction === 'asc' ? a.rent - b.rent : b.rent - a.rent;
+                    if (res !== 0) return res;
+                    return currentSort.direction === 'asc' ? a.deposit - b.deposit : b.deposit - a.deposit;
+                }
+                if (a["아파트명"] !== b["아파트명"]) return a["아파트명"].localeCompare(b["아파트명"]);
+                if (a.area !== b.area) return a.area - b.area;
+                return a.dateObj - b.dateObj;
+            });
+
+            updateCards(filtered);
+            updateCombinedChart(filtered);
+            updateTable(filtered);
+            document.getElementById('table-count-label').innerText = `${filtered.length}건`;
+        }
+
+        function updateCards(data) {
+            const count = data.length;
+            if (count === 0) {
+                ["total-count", "avg-deposit", "avg-rent", "max-deposit", "min-deposit", "max-rent", "min-rent"].forEach(id => document.getElementById(id).innerText = "0");
+                return;
+            }
+            const avgDep = Math.round(data.reduce((acc, c) => acc + c.deposit, 0) / count);
+            const avgRent = Math.round(data.reduce((acc, c) => acc + c.rent, 0) / count);
+            const deps = data.map(d => d.deposit);
+            const rents = data.map(d => d.rent);
+            document.getElementById('total-count').innerText = count.toLocaleString();
+            document.getElementById('avg-deposit').innerText = avgDep.toLocaleString();
+            document.getElementById('avg-rent').innerText = avgRent.toLocaleString();
+            document.getElementById('max-deposit').innerText = Math.max(...deps).toLocaleString();
+            document.getElementById('min-deposit').innerText = Math.min(...deps).toLocaleString();
+            document.getElementById('max-rent').innerText = Math.max(...rents).toLocaleString();
+            document.getElementById('min-rent').innerText = Math.min(...rents).toLocaleString();
+        }
+
+        function updateCombinedChart(data) {
+            const weeklyStats = {};
+            data.forEach(item => {
+                if (!weeklyStats[item.weekLabel]) {
+                    weeklyStats[item.weekLabel] = { dSum: 0, rSum: 0, count: 0 };
+                }
+                weeklyStats[item.weekLabel].dSum += item.deposit;
+                weeklyStats[item.weekLabel].rSum += item.rent;
+                weeklyStats[item.weekLabel].count += 1;
+            });
+
+            const labels = Object.keys(weeklyStats).sort();
+            const dData = labels.map(l => Math.round(weeklyStats[l].dSum / weeklyStats[l].count));
+            const rData = labels.map(l => Math.round(weeklyStats[l].rSum / weeklyStats[l].count));
+
+            if (combinedChartInstance) combinedChartInstance.destroy();
+
+            const ctx = document.getElementById('combinedChart').getContext('2d');
+            combinedChartInstance = new Chart(ctx, {
+                type: 'line', // 보증금과 월세 모두 선형으로 변경
+                data: {
+                    labels: labels.map(l => l.substring(5) + "주"),
+                    datasets: [
+                        {
+                            label: '평균 보증금(천)',
+                            data: dData,
+                            borderColor: 'rgba(59, 130, 246, 1)',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            fill: true,
+                            tension: 0.4,
+                            borderWidth: 3,
+                            pointRadius: 4,
+                            pointBackgroundColor: 'rgba(59, 130, 246, 1)',
+                            yAxisID: 'y-deposit'
+                        },
+                        {
+                            label: '평균 월세(천)',
+                            data: rData,
+                            borderColor: '#f97316',
+                            backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                            fill: true,
+                            tension: 0.4,
+                            borderWidth: 3,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#f97316',
+                            yAxisID: 'y-rent'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                        'y-deposit': {
+                            type: 'linear',
+                            position: 'left',
+                            title: { display: true, text: '보증금(천)', font: { size: 10, weight: 'bold' } },
+                            grid: { color: '#f3f4f6' }
+                        },
+                        'y-rent': {
+                            type: 'linear',
+                            position: 'right',
+                            title: { display: true, text: '월세(천)', font: { size: 10, weight: 'bold' } },
+                            grid: { drawOnChartArea: false }
+                        }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
+
+        function updateTable(data) {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            data.forEach(item => {
+                const row = `
+                    <tr class="even:bg-gray-50 hover:bg-blue-50 transition-colors">
+                        <td class="font-bold text-slate-700">${item["아파트명"]}</td>
+                        <td><span class="text-[10px] px-2 py-0.5 bg-slate-100 rounded text-slate-500">${item["법정동"]}</span></td>
+                        <td class="font-semibold text-blue-600">${item.area}</td>
+                        <td class="text-slate-400 text-xs">${item.fullDateStr}</td>
+                        <td class="font-bold text-emerald-600">${item.deposit.toLocaleString()}</td>
+                        <td class="font-bold text-orange-600">${item.rent.toLocaleString()}</td>
+                        <td class="text-slate-500">${item["층"]}F</td>
+                        <td class="text-slate-400 text-xs">${item["건축년도"]}</td>
+                    </tr>
+                `;
+                tbody.insertAdjacentHTML('beforeend', row);
+            });
+        }
+
+        initDashboard();
+    </script>
+</body>
+</html>
